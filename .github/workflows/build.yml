@@ -1,0 +1,62 @@
+name: Build PressMacro TIPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen and ldid
+        run: brew install xcodegen ldid
+
+      - name: Generate Xcode Project
+        run: |
+          cat << 'EOF' > project.yml
+          name: PressMacro
+          options:
+            bundleIdPrefix: com.pressmacro
+          targets:
+            PressMacro:
+              type: application
+              platform: iOS
+              deploymentTarget: "15.0"
+              sources:
+                - Engine.swift
+                - Macro.swift
+                - PressMacroApp.swift
+                - Injector.h
+                - Injector.m
+                - PressMacro-Bridging-Header.h
+              settings:
+                base:
+                  SWIFT_OBJC_BRIDGING_HEADER: PressMacro-Bridging-Header.h
+                  PRODUCT_BUNDLE_IDENTIFIER: com.pressmacro.app
+                  GENERATE_INFOPLIST_FILE: YES
+                  INFOPLIST_KEY_UIBackgroundModes: "audio"
+          EOF
+          xcodegen generate
+
+      - name: Build and Sign with ldid
+        run: |
+          xcodebuild -project PressMacro.xcodeproj -scheme PressMacro -configuration Release -sdk iphoneos \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
+          APP=build/Build/Products/Release-iphoneos/PressMacro.app
+          ldid -Sentitlements.plist "$APP/PressMacro"
+          rm -rf Payload && mkdir Payload && cp -r "$APP" Payload/
+          zip -qr PressMacro.tipa Payload
+          cp PressMacro.tipa PressMacro.ipa
+
+      - name: Upload Built App
+        uses: actions/upload-artifact@v4
+        with:
+          name: PressMacro-Build
+          path: |
+            PressMacro.tipa
+            PressMacro.ipa
